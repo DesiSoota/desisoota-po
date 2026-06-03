@@ -1,0 +1,732 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0"/>
+<meta name="apple-mobile-web-app-capable" content="yes"/>
+<meta name="apple-mobile-web-app-status-bar-style" content="default"/>
+<meta name="theme-color" content="#c0392b"/>
+<title>Desi Soota PO System</title>
+<link rel="manifest" href="/manifest.json"/>
+<script src="https://unpkg.com/react@18/umd/react.production.min.js"></script>
+<script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js"></script>
+<script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+<style>
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:-apple-system,BlinkMacSystemFont,'DM Sans',sans-serif;background:#fdf8f3;color:#1a1a1a;font-size:14px}
+input,select,textarea{font-family:inherit;font-size:13px;padding:8px 10px;border:1px solid #ddd;border-radius:6px;width:100%;outline:none;-webkit-appearance:none}
+input:focus,select:focus,textarea:focus{border-color:#c0392b;box-shadow:0 0 0 2px rgba(192,57,43,0.1)}
+button{cursor:pointer;font-family:inherit;-webkit-tap-highlight-color:transparent}
+table{border-collapse:collapse;width:100%}
+th{font-weight:600;color:#555;text-align:left;padding:8px 10px;background:#fdf8f3;font-size:12px}
+td{padding:8px 10px;border-top:1px solid #f0ebe5;font-size:13px}
+::-webkit-scrollbar{width:4px;height:4px}
+::-webkit-scrollbar-thumb{background:#ddd;border-radius:2px}
+.card{background:#fff;border-radius:10px;padding:16px;box-shadow:0 1px 4px rgba(0,0,0,0.08)}
+@media(max-width:600px){
+  .grid-2{grid-template-columns:1fr!important}
+  .grid-3{grid-template-columns:1fr 1fr!important}
+  .hide-mobile{display:none!important}
+  .tab-label{font-size:11px!important;padding:10px 8px!important}
+  .modal-inner{padding:14px!important;margin:8px!important}
+  .page-pad{padding:12px!important}
+}
+</style>
+</head>
+<body>
+<div id="root"><div style="display:flex;align-items:center;justify-content:center;height:100vh;color:#c0392b;font-size:16px;font-family:sans-serif">Loading Desi Soota PO System...</div></div>
+<script type="text/babel">
+const { useState, useEffect, useCallback, useRef } = React;
+
+const SCRIPT_URL = 'https://script.google.com/macros/s/AKfycbyx4MzWIqaI_01M5KxKL_oVw6V0jg2IaGnquB20wdBOwqGaTrk1Kb6jT9er32eI2k8b/exec';
+
+const api = {
+  get: async (sheet, id) => {
+    const params = new URLSearchParams({ sheet, method: 'GET' });
+    if (id) params.append('id', id);
+    const res = await fetch(`${SCRIPT_URL}?${params}`);
+    const text = await res.text();
+    try { const json = JSON.parse(text); if (!json.success) throw new Error(json.error); return json.data; }
+    catch(e) { throw new Error('API error: ' + text.slice(0,100)); }
+  },
+  post: async (sheet, body) => {
+    const params = new URLSearchParams({ sheet, method: 'POST' });
+    const res = await fetch(`${SCRIPT_URL}?${params}`, { method: 'POST', body: JSON.stringify(body) });
+    const text = await res.text();
+    try { const json = JSON.parse(text); if (!json.success) throw new Error(json.error); return json.data; }
+    catch(e) { throw new Error('API error: ' + text.slice(0,100)); }
+  },
+  put: async (sheet, id, body) => {
+    const params = new URLSearchParams({ sheet, method: 'PUT', id });
+    const res = await fetch(`${SCRIPT_URL}?${params}`, { method: 'POST', body: JSON.stringify(body) });
+    const text = await res.text();
+    try { const json = JSON.parse(text); if (!json.success) throw new Error(json.error); return json.data; }
+    catch(e) { throw new Error('API error: ' + text.slice(0,100)); }
+  },
+  del: async (sheet, id) => {
+    const params = new URLSearchParams({ sheet, method: 'DELETE', id });
+    const res = await fetch(`${SCRIPT_URL}?${params}`);
+    const text = await res.text();
+    try { const json = JSON.parse(text); if (!json.success) throw new Error(json.error); return json.data; }
+    catch(e) { throw new Error('API error: ' + text.slice(0,100)); }
+  }
+};
+
+const fmt = n => '₹' + Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2});
+const fmtDate = d => d ? new Date(d).toLocaleDateString('en-IN') : '-';
+const uid = () => crypto.randomUUID ? crypto.randomUUID() : Math.random().toString(36).slice(2)+Date.now().toString(36);
+const TABS = ['Dashboard','Vendors','POs','Invoices','Payments','Payables'];
+const DEFAULT_TERMS = [
+  {tranche:1,percentage:35,trigger:'po',daysAfterTrigger:0},
+  {tranche:2,percentage:35,trigger:'delivery',daysAfterTrigger:30},
+  {tranche:3,percentage:30,trigger:'delivery',daysAfterTrigger:60},
+];
+const inputSt = {width:'100%',padding:'8px 10px',border:'1px solid #ddd',borderRadius:6,fontSize:13,boxSizing:'border-box'};
+const labelSt = {fontSize:12,color:'#555',display:'block',marginBottom:4,fontWeight:500};
+const btn = (bg,outline) => ({background:outline?'transparent':bg,color:outline?bg:'#fff',border:`1px solid ${bg}`,borderRadius:6,padding:'8px 14px',cursor:'pointer',fontSize:13,fontWeight:600,whiteSpace:'nowrap'});
+
+function Toast({toast}){
+  if(!toast) return null;
+  return <div style={{position:'fixed',top:16,right:16,zIndex:999,background:toast.type==='error'?'#c0392b':'#27ae60',color:'#fff',padding:'10px 18px',borderRadius:8,fontSize:13,boxShadow:'0 4px 12px rgba(0,0,0,0.25)',maxWidth:'80vw'}}>{toast.msg}</div>;
+}
+
+function StatusBadge({status}){
+  const c={Draft:'#888',Sent:'#2980b9','Partially Delivered':'#e67e22',Delivered:'#8e44ad',Closed:'#27ae60',Cancelled:'#c0392b',Received:'#e67e22',Matched:'#2980b9',Approved:'#27ae60'};
+  return <span style={{background:c[status]||'#888',color:'#fff',borderRadius:10,padding:'2px 8px',fontSize:11,fontWeight:600,whiteSpace:'nowrap'}}>{status}</span>;
+}
+
+function Modal({title,children,onClose,wide}){
+  return (
+    <div style={{position:'fixed',inset:0,background:'rgba(0,0,0,0.5)',zIndex:200,display:'flex',alignItems:'flex-start',justifyContent:'center',padding:'16px',overflowY:'auto'}} onClick={e=>{if(e.target===e.currentTarget)onClose();}}>
+      <div className="modal-inner" style={{background:'#fff',borderRadius:12,padding:20,width:'100%',maxWidth:wide?760:500,marginTop:20,boxShadow:'0 8px 32px rgba(0,0,0,0.2)'}}>
+        <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+          <h3 style={{fontSize:15,fontWeight:700}}>{title}</h3>
+          <button onClick={onClose} style={{background:'none',border:'none',fontSize:24,color:'#888',lineHeight:1,padding:'0 4px'}}>×</button>
+        </div>
+        {children}
+      </div>
+    </div>
+  );
+}
+
+function Field({label,value,onChange,type='text',placeholder=''}){
+  return (
+    <div>
+      <label style={labelSt}>{label}</label>
+      <input type={type} value={value} onChange={e=>onChange(e.target.value)} style={inputSt} placeholder={placeholder}/>
+    </div>
+  );
+}
+
+function Dashboard({vendors,pos,poItems,invoices,payments,paymentTerms,vendorMap}){
+  const totalPOValue=pos.reduce((s,p)=>s+Number(p.totalAmount||0),0);
+  const totalPaid=payments.reduce((s,p)=>s+Number(p.amount||0),0);
+  const openPOs=pos.filter(p=>!['Closed','Cancelled'].includes(p.status)).length;
+  const pendingInv=invoices.filter(i=>i.status!=='Approved').length;
+  const cards=[
+    {label:'Vendors',value:vendors.length,color:'#8e44ad'},
+    {label:'Open POs',value:openPOs,color:'#2980b9'},
+    {label:'PO Value',value:fmt(totalPOValue),color:'#c0392b'},
+    {label:'Paid',value:fmt(totalPaid),color:'#27ae60'},
+    {label:'Pending Inv',value:pendingInv,color:'#e67e22'},
+    {label:'Outstanding',value:fmt(totalPOValue-totalPaid),color:'#c0392b'},
+  ];
+  const recentPOs=[...pos].sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).slice(0,5);
+  return (
+    <div>
+      <h2 style={{marginBottom:16,fontSize:18}}>Dashboard</h2>
+      <div className="grid-3" style={{display:'grid',gridTemplateColumns:'repeat(3,1fr)',gap:12,marginBottom:20}}>
+        {cards.map(c=>(
+          <div key={c.label} className="card" style={{borderLeft:`4px solid ${c.color}`,padding:'14px 16px'}}>
+            <div style={{fontSize:11,color:'#888',marginBottom:4}}>{c.label}</div>
+            <div style={{fontSize:18,fontWeight:700,color:c.color}}>{c.value}</div>
+          </div>
+        ))}
+      </div>
+      <div className="card">
+        <h3 style={{marginBottom:12,fontSize:14}}>Recent POs</h3>
+        {recentPOs.length===0?<p style={{color:'#999',fontSize:13}}>No POs yet.</p>:(
+          <div style={{overflowX:'auto'}}>
+            <table>
+              <thead><tr>{['PO #','Vendor','Date','Amount','Status'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+              <tbody>{recentPOs.map(po=>(
+                <tr key={po.id}>
+                  <td style={{fontWeight:600}}>{po.poNumber}</td>
+                  <td>{vendorMap[po.vendorId]?.name||'-'}</td>
+                  <td className="hide-mobile">{fmtDate(po.poDate)}</td>
+                  <td>{fmt(po.totalAmount)}</td>
+                  <td><StatusBadge status={po.status}/></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function Vendors({vendors,paymentTerms,reload,showToast}){
+  const [showForm,setShowForm]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({name:'',contact:'',gstin:'',address:''});
+  const [terms,setTerms]=useState(DEFAULT_TERMS.map(t=>({...t})));
+  const [saving,setSaving]=useState(false);
+  const [expandedId,setExpandedId]=useState(null);
+  const totalPct=terms.reduce((s,t)=>s+Number(t.percentage),0);
+
+  const openNew=()=>{setEditing(null);setForm({name:'',contact:'',gstin:'',address:''});setTerms(DEFAULT_TERMS.map(t=>({...t})));setShowForm(true);};
+  const openEdit=v=>{
+    setEditing(v);setForm({name:v.name,contact:v.contact||'',gstin:v.gstin||'',address:v.address||''});
+    const vt=paymentTerms.filter(t=>t.vendorId===v.id).sort((a,b)=>Number(a.tranche)-Number(b.tranche));
+    setTerms(vt.length?vt.map(t=>({tranche:Number(t.tranche),percentage:Number(t.percentage),trigger:t.trigger,daysAfterTrigger:Number(t.daysAfterTrigger)})):DEFAULT_TERMS.map(t=>({...t})));
+    setShowForm(true);
+  };
+
+  const save=async()=>{
+    if(!form.name.trim()) return showToast('Vendor name required','error');
+    if(Math.abs(totalPct-100)>0.01) return showToast(`Terms must total 100%. Currently: ${totalPct}%`,'error');
+    setSaving(true);
+    try{
+      let vid;
+      if(editing){
+        await api.put('vendors',editing.id,{...form});vid=editing.id;
+        await Promise.all(paymentTerms.filter(t=>t.vendorId===vid).map(t=>api.del('paymentTerms',t.id)));
+      } else {
+        const v=await api.post('vendors',{id:uid(),...form,createdAt:new Date().toISOString()});vid=v.id;
+      }
+      await Promise.all(terms.map(t=>api.post('paymentTerms',{id:uid(),vendorId:vid,...t})));
+      showToast(editing?'Vendor updated':'Vendor added');setShowForm(false);reload();
+    } catch(e){showToast(e.message,'error');}
+    setSaving(false);
+  };
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <h2 style={{fontSize:18}}>Vendors</h2>
+        <button onClick={openNew} style={btn('#c0392b')}>+ Add</button>
+      </div>
+      {showForm&&(
+        <Modal title={editing?'Edit Vendor':'Add Vendor'} onClose={()=>setShowForm(false)}>
+          <div className="grid-2" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:14}}>
+            <Field label="Name *" value={form.name} onChange={v=>setForm(f=>({...f,name:v}))}/>
+            <Field label="Contact" value={form.contact} onChange={v=>setForm(f=>({...f,contact:v}))}/>
+            <Field label="GSTIN" value={form.gstin} onChange={v=>setForm(f=>({...f,gstin:v}))}/>
+            <Field label="Address" value={form.address} onChange={v=>setForm(f=>({...f,address:v}))}/>
+          </div>
+          <div style={{fontWeight:600,fontSize:13,marginBottom:8}}>Payment Terms</div>
+          {terms.map((t,i)=>(
+            <div key={i} style={{display:'flex',gap:8,marginBottom:8,alignItems:'center',background:'#fdf8f3',padding:10,borderRadius:8,flexWrap:'wrap'}}>
+              <span style={{fontSize:12,color:'#888',minWidth:20}}>T{i+1}</span>
+              <input type="number" value={t.percentage} onChange={e=>setTerms(terms.map((x,j)=>j===i?{...x,percentage:Number(e.target.value)}:x))} style={{...inputSt,width:55}} placeholder="%"/>
+              <span style={{fontSize:12}}>%</span>
+              <select value={t.trigger} onChange={e=>setTerms(terms.map((x,j)=>j===i?{...x,trigger:e.target.value}:x))} style={{...inputSt,width:150}}>
+                <option value="po">On PO (Advance)</option>
+                <option value="delivery">After Delivery</option>
+              </select>
+              {t.trigger==='delivery'&&<><input type="number" value={t.daysAfterTrigger} onChange={e=>setTerms(terms.map((x,j)=>j===i?{...x,daysAfterTrigger:Number(e.target.value)}:x))} style={{...inputSt,width:55}}/><span style={{fontSize:12}}>days</span></>}
+              <button onClick={()=>setTerms(terms.filter((_,j)=>j!==i).map((x,j)=>({...x,tranche:j+1})))} style={{background:'#ffeaea',border:'none',color:'#c0392b',borderRadius:4,padding:'4px 8px'}}>×</button>
+            </div>
+          ))}
+          <div style={{fontSize:12,color:totalPct===100?'#27ae60':'#c0392b',marginBottom:8}}>Total: {totalPct}% {totalPct===100?'✓':'(must equal 100%)'}</div>
+          <button onClick={()=>setTerms([...terms,{tranche:terms.length+1,percentage:0,trigger:'delivery',daysAfterTrigger:0}])} style={{...btn('#8e44ad',true),fontSize:12,marginBottom:14}}>+ Tranche</button>
+          <div style={{display:'flex',gap:10,justifyContent:'flex-end'}}>
+            <button onClick={()=>setShowForm(false)} style={btn('#888')}>Cancel</button>
+            <button onClick={save} disabled={saving} style={btn('#c0392b')}>{saving?'Saving...':'Save'}</button>
+          </div>
+        </Modal>
+      )}
+      <div style={{display:'grid',gap:10}}>
+        {vendors.length===0&&<p style={{color:'#999',fontSize:13}}>No vendors yet.</p>}
+        {vendors.map(v=>{
+          const vt=paymentTerms.filter(t=>t.vendorId===v.id).sort((a,b)=>Number(a.tranche)-Number(b.tranche));
+          return (
+            <div key={v.id} className="card">
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8}}>
+                <div>
+                  <div style={{fontWeight:700,fontSize:15}}>{v.name}</div>
+                  <div style={{fontSize:12,color:'#888',marginTop:2}}>{v.gstin||'No GSTIN'}{v.contact?` · ${v.contact}`:''}</div>
+                </div>
+                <div style={{display:'flex',gap:8}}>
+                  <button onClick={()=>setExpandedId(expandedId===v.id?null:v.id)} style={btn('#2980b9',true)}>{expandedId===v.id?'Hide':'Terms'}</button>
+                  <button onClick={()=>openEdit(v)} style={btn('#c0392b',true)}>Edit</button>
+                </div>
+              </div>
+              {expandedId===v.id&&(
+                <div style={{marginTop:10,borderTop:'1px solid #f0ebe5',paddingTop:10}}>
+                  {vt.map((t,i)=><div key={i} style={{fontSize:13,marginBottom:3}}>T{t.tranche}: <strong>{t.percentage}%</strong> — {t.trigger==='po'?'Advance on PO':`${t.daysAfterTrigger} days after delivery`}</div>)}
+                  {vt.length===0&&<div style={{fontSize:12,color:'#999'}}>No terms set</div>}
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function PurchaseOrders({pos,poItems,vendors,paymentTerms,vendorMap,reload,showToast}){
+  const [showForm,setShowForm]=useState(false);
+  const [editing,setEditing]=useState(null);
+  const [form,setForm]=useState({vendorId:'',poDate:'',deliveryDate:'',notes:'',status:'Draft'});
+  const [items,setItems]=useState([{description:'',quantity:1,rate:0,amount:0}]);
+  const [saving,setSaving]=useState(false);
+  const [filter,setFilter]=useState('All');
+  const [expandedId,setExpandedId]=useState(null);
+
+  const openNew=()=>{
+    setEditing(null);
+    setForm({vendorId:vendors[0]?.id||'',poDate:new Date().toISOString().split('T')[0],deliveryDate:'',notes:'',status:'Draft'});
+    setItems([{description:'',quantity:1,rate:0,amount:0}]);
+    setShowForm(true);
+  };
+  const openEdit=po=>{
+    setEditing(po);
+    setForm({vendorId:po.vendorId,poDate:po.poDate||'',deliveryDate:po.deliveryDate||'',notes:po.notes||'',status:po.status});
+    const its=poItems.filter(i=>i.poId===po.id);
+    setItems(its.length?its.map(i=>({id:i.id,description:i.description,quantity:Number(i.quantity),rate:Number(i.rate),amount:Number(i.amount)})):[{description:'',quantity:1,rate:0,amount:0}]);
+    setShowForm(true);
+  };
+  const updItem=(i,f,v)=>setItems(items.map((it,j)=>{
+    if(j!==i) return it;
+    const u={...it,[f]:v};
+    if(f==='quantity'||f==='rate') u.amount=Number(u.quantity)*Number(u.rate);
+    return u;
+  }));
+  const total=items.reduce((s,i)=>s+Number(i.amount||0),0);
+  const poNum=`DSP-${new Date().getFullYear()}-${String(pos.length+1).padStart(3,'0')}`;
+  const vTerms=paymentTerms.filter(t=>t.vendorId===form.vendorId).sort((a,b)=>Number(a.tranche)-Number(b.tranche));
+
+  const save=async()=>{
+    if(!form.vendorId) return showToast('Select a vendor','error');
+    if(items.some(i=>!i.description.trim())) return showToast('All items need a description','error');
+    setSaving(true);
+    try{
+      let poId;
+      if(editing){
+        await api.put('pos',editing.id,{...form,totalAmount:total});poId=editing.id;
+        await Promise.all(poItems.filter(i=>i.poId===poId).map(i=>api.del('poItems',i.id)));
+      } else {
+        const po=await api.post('pos',{id:uid(),poNumber:poNum,...form,totalAmount:total,createdAt:new Date().toISOString()});poId=po.id;
+      }
+      await Promise.all(items.map(it=>api.post('poItems',{id:uid(),poId,description:it.description,quantity:it.quantity,rate:it.rate,amount:it.amount})));
+      showToast(editing?'PO updated':'PO created');setShowForm(false);reload();
+    } catch(e){showToast(e.message,'error');}
+    setSaving(false);
+  };
+
+  const statuses=['All','Draft','Sent','Partially Delivered','Delivered','Closed'];
+  const filtered=filter==='All'?pos:pos.filter(p=>p.status===filter);
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:12}}>
+        <h2 style={{fontSize:18}}>Purchase Orders</h2>
+        <button onClick={openNew} style={btn('#c0392b')}>+ New PO</button>
+      </div>
+      <div style={{display:'flex',gap:6,marginBottom:12,overflowX:'auto',paddingBottom:4}}>
+        {statuses.map(s=><button key={s} onClick={()=>setFilter(s)} style={{padding:'5px 10px',borderRadius:16,border:'1px solid #ddd',cursor:'pointer',fontSize:11,background:filter===s?'#c0392b':'#fff',color:filter===s?'#fff':'#555',whiteSpace:'nowrap'}}>{s}</button>)}
+      </div>
+
+      {showForm&&(
+        <Modal title={editing?`Edit ${editing.poNumber}`:'New PO'} onClose={()=>setShowForm(false)} wide>
+          <div className="grid-2" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:12}}>
+            <div>
+              <label style={labelSt}>Vendor *</label>
+              <select value={form.vendorId} onChange={e=>setForm(f=>({...f,vendorId:e.target.value}))} style={inputSt}>
+                <option value="">— Select —</option>
+                {vendors.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={labelSt}>Status</label>
+              <select value={form.status} onChange={e=>setForm(f=>({...f,status:e.target.value}))} style={inputSt}>
+                {['Draft','Sent','Partially Delivered','Delivered','Closed','Cancelled'].map(s=><option key={s}>{s}</option>)}
+              </select>
+            </div>
+            <Field label="PO Date" type="date" value={form.poDate} onChange={v=>setForm(f=>({...f,poDate:v}))}/>
+            <Field label="Delivery Date" type="date" value={form.deliveryDate} onChange={v=>setForm(f=>({...f,deliveryDate:v}))}/>
+          </div>
+          <div style={{fontWeight:600,fontSize:13,marginBottom:8}}>Line Items</div>
+          <div style={{overflowX:'auto',marginBottom:8}}>
+            <table style={{minWidth:440}}>
+              <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th><th></th></tr></thead>
+              <tbody>{items.map((it,i)=>(
+                <tr key={i}>
+                  <td><input value={it.description} onChange={e=>updItem(i,'description',e.target.value)} style={inputSt} placeholder="Item description"/></td>
+                  <td><input type="number" value={it.quantity} onChange={e=>updItem(i,'quantity',Number(e.target.value))} style={{...inputSt,width:65}}/></td>
+                  <td><input type="number" value={it.rate} onChange={e=>updItem(i,'rate',Number(e.target.value))} style={{...inputSt,width:85}}/></td>
+                  <td style={{fontWeight:600,whiteSpace:'nowrap'}}>{fmt(it.amount)}</td>
+                  <td><button onClick={()=>setItems(items.filter((_,j)=>j!==i))} style={{background:'#ffeaea',border:'none',color:'#c0392b',borderRadius:4,padding:'4px 8px'}}>×</button></td>
+                </tr>
+              ))}</tbody>
+            </table>
+          </div>
+          <button onClick={()=>setItems([...items,{description:'',quantity:1,rate:0,amount:0}])} style={{...btn('#8e44ad',true),fontSize:12,marginBottom:10}}>+ Item</button>
+          <div style={{textAlign:'right',fontWeight:700,fontSize:15,color:'#c0392b',marginBottom:12}}>Total: {fmt(total)}</div>
+          {form.vendorId&&vTerms.length>0&&(
+            <div style={{background:'#fdf8f3',borderRadius:8,padding:12,marginBottom:12}}>
+              <div style={{fontSize:12,fontWeight:600,color:'#555',marginBottom:6}}>Payment Schedule Preview</div>
+              {vTerms.map((t,i)=>{
+                const amt=total*Number(t.percentage)/100;
+                const due=t.trigger==='po'?(form.poDate?fmtDate(form.poDate):'On PO'):(form.deliveryDate?fmtDate(new Date(new Date(form.deliveryDate).getTime()+Number(t.daysAfterTrigger)*86400000)):`+${t.daysAfterTrigger}d`);
+                return <div key={i} style={{fontSize:12,marginBottom:3,display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:4}}><span>T{t.tranche}: {t.percentage}% — {t.trigger==='po'?'Advance':`${t.daysAfterTrigger}d post delivery`}</span><span style={{fontWeight:600}}>{fmt(amt)} · {due}</span></div>;
+              })}
+            </div>
+          )}
+          <div><label style={labelSt}>Notes</label><textarea value={form.notes} onChange={e=>setForm(f=>({...f,notes:e.target.value}))} style={{...inputSt,height:56,resize:'vertical'}}/></div>
+          <div style={{display:'flex',gap:10,justifyContent:'flex-end',marginTop:14}}>
+            <button onClick={()=>setShowForm(false)} style={btn('#888')}>Cancel</button>
+            <button onClick={save} disabled={saving} style={btn('#c0392b')}>{saving?'Saving...':'Save PO'}</button>
+          </div>
+        </Modal>
+      )}
+
+      <div style={{display:'grid',gap:10}}>
+        {filtered.length===0&&<p style={{color:'#999',fontSize:13}}>No POs found.</p>}
+        {filtered.sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(po=>{
+          const its=poItems.filter(i=>i.poId===po.id);
+          const exp=expandedId===po.id;
+          return (
+            <div key={po.id} className="card">
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:8}}>
+                <div>
+                  <div style={{fontWeight:700,fontSize:14}}>{po.poNumber}</div>
+                  <div style={{fontSize:12,color:'#666',marginTop:2}}>{vendorMap[po.vendorId]?.name} · {fmtDate(po.poDate)}</div>
+                  {po.deliveryDate&&<div style={{fontSize:11,color:'#aaa'}}>Del: {fmtDate(po.deliveryDate)}</div>}
+                </div>
+                <div style={{display:'flex',gap:6,alignItems:'center',flexWrap:'wrap'}}>
+                  <StatusBadge status={po.status}/>
+                  <span style={{fontWeight:700,color:'#c0392b',fontSize:14}}>{fmt(po.totalAmount)}</span>
+                  <button onClick={()=>setExpandedId(exp?null:po.id)} style={btn('#2980b9',true)}>{exp?'Hide':'Items'}</button>
+                  <button onClick={()=>openEdit(po)} style={btn('#c0392b',true)}>Edit</button>
+                </div>
+              </div>
+              {exp&&its.length>0&&(
+                <div style={{marginTop:10,borderTop:'1px solid #f0ebe5',paddingTop:10,overflowX:'auto'}}>
+                  <table style={{minWidth:360}}>
+                    <thead><tr><th>Description</th><th>Qty</th><th>Rate</th><th>Amount</th></tr></thead>
+                    <tbody>{its.map((it,i)=><tr key={i}><td>{it.description}</td><td>{it.quantity}</td><td>{fmt(it.rate)}</td><td style={{fontWeight:600}}>{fmt(it.amount)}</td></tr>)}</tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Invoices({invoices,invoicePOMap,pos,vendors,vendorMap,reload,showToast}){
+  const [showForm,setShowForm]=useState(false);
+  const [form,setForm]=useState({invoiceNumber:'',invoiceDate:'',vendorId:'',totalAmount:0,status:'Received'});
+  const [selPOs,setSelPOs]=useState([]);
+  const [saving,setSaving]=useState(false);
+
+  const openNew=()=>{setForm({invoiceNumber:'',invoiceDate:new Date().toISOString().split('T')[0],vendorId:vendors[0]?.id||'',totalAmount:0,status:'Received'});setSelPOs([]);setShowForm(true);};
+  const vendorPOs=pos.filter(p=>p.vendorId===form.vendorId);
+
+  const save=async()=>{
+    if(!form.invoiceNumber.trim()) return showToast('Invoice number required','error');
+    setSaving(true);
+    try{
+      const inv=await api.post('invoices',{id:uid(),...form,createdAt:new Date().toISOString()});
+      await Promise.all(selPOs.map(poId=>api.post('invoicePOMap',{id:uid(),invoiceId:inv.id,poId,allocatedAmount:''})));
+      showToast('Invoice saved');setShowForm(false);reload();
+    } catch(e){showToast(e.message,'error');}
+    setSaving(false);
+  };
+
+  const updStatus=async(inv,status)=>{
+    try{await api.put('invoices',inv.id,{status});showToast('Updated');reload();}
+    catch(e){showToast(e.message,'error');}
+  };
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <h2 style={{fontSize:18}}>Invoices</h2>
+        <button onClick={openNew} style={btn('#c0392b')}>+ Add</button>
+      </div>
+      {showForm&&(
+        <Modal title="Add Invoice" onClose={()=>setShowForm(false)}>
+          <div className="grid-2" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:12}}>
+            <Field label="Invoice # *" value={form.invoiceNumber} onChange={v=>setForm(f=>({...f,invoiceNumber:v}))}/>
+            <Field label="Date" type="date" value={form.invoiceDate} onChange={v=>setForm(f=>({...f,invoiceDate:v}))}/>
+            <div>
+              <label style={labelSt}>Vendor *</label>
+              <select value={form.vendorId} onChange={e=>{setForm(f=>({...f,vendorId:e.target.value}));setSelPOs([]);}} style={inputSt}>
+                <option value="">— Select —</option>
+                {vendors.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+            </div>
+            <Field label="Amount (₹)" type="number" value={form.totalAmount} onChange={v=>setForm(f=>({...f,totalAmount:Number(v)}))}/>
+            <div>
+              <label style={labelSt}>Status</label>
+              <select value={form.status} onChange={e=>setForm(f=>({...f,status:e.target.value}))} style={inputSt}>
+                {['Received','Matched','Approved'].map(s=><option key={s}>{s}</option>)}
+              </select>
+            </div>
+          </div>
+          {form.vendorId&&vendorPOs.length>0&&(
+            <div style={{marginBottom:12}}>
+              <div style={{fontSize:13,fontWeight:600,marginBottom:8}}>Link to POs</div>
+              {vendorPOs.map(po=>(
+                <label key={po.id} style={{display:'flex',alignItems:'center',gap:8,marginBottom:6,cursor:'pointer',fontSize:13}}>
+                  <input type="checkbox" checked={selPOs.includes(po.id)} onChange={()=>setSelPOs(s=>s.includes(po.id)?s.filter(x=>x!==po.id):[...s,po.id])}/>
+                  {po.poNumber} · {fmt(po.totalAmount)} · <StatusBadge status={po.status}/>
+                </label>
+              ))}
+            </div>
+          )}
+          <div style={{display:'flex',gap:10,justifyContent:'flex-end'}}>
+            <button onClick={()=>setShowForm(false)} style={btn('#888')}>Cancel</button>
+            <button onClick={save} disabled={saving} style={btn('#c0392b')}>{saving?'Saving...':'Save'}</button>
+          </div>
+        </Modal>
+      )}
+      <div style={{display:'grid',gap:10}}>
+        {invoices.length===0&&<p style={{color:'#999',fontSize:13}}>No invoices yet.</p>}
+        {invoices.sort((a,b)=>new Date(b.createdAt)-new Date(a.createdAt)).map(inv=>{
+          const linked=invoicePOMap.filter(m=>m.invoiceId===inv.id).map(m=>pos.find(p=>p.id===m.poId)).filter(Boolean);
+          return (
+            <div key={inv.id} className="card">
+              <div style={{display:'flex',justifyContent:'space-between',alignItems:'flex-start',flexWrap:'wrap',gap:8}}>
+                <div>
+                  <div style={{fontWeight:700,fontSize:14}}>{inv.invoiceNumber}</div>
+                  <div style={{fontSize:12,color:'#666',marginTop:2}}>{vendorMap[inv.vendorId]?.name} · {fmtDate(inv.invoiceDate)}</div>
+                  {linked.length>0&&<div style={{fontSize:11,color:'#888',marginTop:2}}>POs: {linked.map(p=>p.poNumber).join(', ')}</div>}
+                </div>
+                <div style={{display:'flex',gap:8,alignItems:'center',flexWrap:'wrap'}}>
+                  <span style={{fontWeight:700,color:'#c0392b'}}>{fmt(inv.totalAmount)}</span>
+                  <select value={inv.status} onChange={e=>updStatus(inv,e.target.value)} style={{...inputSt,width:'auto',padding:'5px 8px'}}>
+                    {['Received','Matched','Approved'].map(s=><option key={s}>{s}</option>)}
+                  </select>
+                </div>
+              </div>
+            </div>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
+function Payments({payments,vendors,pos,invoices,vendorMap,reload,showToast}){
+  const [showForm,setShowForm]=useState(false);
+  const [form,setForm]=useState({vendorId:'',poId:'',invoiceId:'',amount:0,paymentDate:'',mode:'NEFT',reference:'',notes:''});
+  const [saving,setSaving]=useState(false);
+  const vendorPOs=pos.filter(p=>p.vendorId===form.vendorId);
+  const vendorInvs=invoices.filter(i=>i.vendorId===form.vendorId);
+  const totalPaid=payments.reduce((s,p)=>s+Number(p.amount||0),0);
+
+  const openNew=()=>{setForm({vendorId:vendors[0]?.id||'',poId:'',invoiceId:'',amount:0,paymentDate:new Date().toISOString().split('T')[0],mode:'NEFT',reference:'',notes:''});setShowForm(true);};
+
+  const save=async()=>{
+    if(!form.vendorId||!form.amount) return showToast('Vendor and amount required','error');
+    setSaving(true);
+    try{await api.post('payments',{id:uid(),...form,createdAt:new Date().toISOString()});showToast('Payment recorded');setShowForm(false);reload();}
+    catch(e){showToast(e.message,'error');}
+    setSaving(false);
+  };
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16}}>
+        <h2 style={{fontSize:18}}>Payments</h2>
+        <div style={{display:'flex',gap:10,alignItems:'center'}}>
+          <span style={{fontSize:12,color:'#27ae60',fontWeight:600}} className="hide-mobile">Paid: {fmt(totalPaid)}</span>
+          <button onClick={openNew} style={btn('#c0392b')}>+ Record</button>
+        </div>
+      </div>
+      {showForm&&(
+        <Modal title="Record Payment" onClose={()=>setShowForm(false)}>
+          <div className="grid-2" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:14}}>
+            <div>
+              <label style={labelSt}>Vendor *</label>
+              <select value={form.vendorId} onChange={e=>setForm(f=>({...f,vendorId:e.target.value,poId:'',invoiceId:''}))} style={inputSt}>
+                <option value="">— Select —</option>
+                {vendors.map(v=><option key={v.id} value={v.id}>{v.name}</option>)}
+              </select>
+            </div>
+            <Field label="Amount (₹) *" type="number" value={form.amount} onChange={v=>setForm(f=>({...f,amount:Number(v)}))}/>
+            <Field label="Date *" type="date" value={form.paymentDate} onChange={v=>setForm(f=>({...f,paymentDate:v}))}/>
+            <div>
+              <label style={labelSt}>Mode</label>
+              <select value={form.mode} onChange={e=>setForm(f=>({...f,mode:e.target.value}))} style={inputSt}>
+                {['NEFT','RTGS','IMPS','UPI','Cheque','Cash'].map(m=><option key={m}>{m}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={labelSt}>Link to PO</label>
+              <select value={form.poId} onChange={e=>setForm(f=>({...f,poId:e.target.value}))} style={inputSt}>
+                <option value="">— None —</option>
+                {vendorPOs.map(p=><option key={p.id} value={p.id}>{p.poNumber} · {fmt(p.totalAmount)}</option>)}
+              </select>
+            </div>
+            <div>
+              <label style={labelSt}>Link to Invoice</label>
+              <select value={form.invoiceId} onChange={e=>setForm(f=>({...f,invoiceId:e.target.value}))} style={inputSt}>
+                <option value="">— None —</option>
+                {vendorInvs.map(i=><option key={i.id} value={i.id}>{i.invoiceNumber} · {fmt(i.totalAmount)}</option>)}
+              </select>
+            </div>
+            <Field label="Reference / UTR" value={form.reference} onChange={v=>setForm(f=>({...f,reference:v}))}/>
+            <Field label="Notes" value={form.notes} onChange={v=>setForm(f=>({...f,notes:v}))}/>
+          </div>
+          <div style={{display:'flex',gap:10,justifyContent:'flex-end'}}>
+            <button onClick={()=>setShowForm(false)} style={btn('#888')}>Cancel</button>
+            <button onClick={save} disabled={saving} style={btn('#c0392b')}>{saving?'Saving...':'Record'}</button>
+          </div>
+        </Modal>
+      )}
+      <div style={{marginBottom:12,fontWeight:600,fontSize:13,color:'#27ae60'}}>Total Paid: {fmt(totalPaid)}</div>
+      <div style={{display:'grid',gap:10}}>
+        {payments.length===0&&<p style={{color:'#999',fontSize:13}}>No payments yet.</p>}
+        {payments.sort((a,b)=>new Date(b.paymentDate)-new Date(a.paymentDate)).map(p=>(
+          <div key={p.id} className="card" style={{display:'flex',justifyContent:'space-between',alignItems:'center',flexWrap:'wrap',gap:8}}>
+            <div>
+              <div style={{fontWeight:600,fontSize:14}}>{vendorMap[p.vendorId]?.name}</div>
+              <div style={{fontSize:12,color:'#888',marginTop:2}}>{fmtDate(p.paymentDate)} · {p.mode}{p.reference?` · ${p.reference}`:''}{p.poId?` · ${pos.find(x=>x.id===p.poId)?.poNumber||''}`:''}</div>
+              {p.notes&&<div style={{fontSize:11,color:'#aaa'}}>{p.notes}</div>}
+            </div>
+            <div style={{fontWeight:700,fontSize:15,color:'#27ae60'}}>{fmt(p.amount)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function Payables({pos,vendors,paymentTerms,payments,vendorMap}){
+  const [offset,setOffset]=useState(0);
+  const now=new Date();
+  const view=new Date(now.getFullYear(),now.getMonth()+offset,1);
+  const label=view.toLocaleString('en-IN',{month:'long',year:'numeric'});
+  const schedule=[];
+  pos.forEach(po=>{
+    if(po.status==='Cancelled') return;
+    paymentTerms.filter(t=>t.vendorId===po.vendorId).sort((a,b)=>Number(a.tranche)-Number(b.tranche)).forEach(t=>{
+      let due=null;
+      if(t.trigger==='po'&&po.poDate) due=new Date(po.poDate);
+      else if(t.trigger==='delivery'&&po.deliveryDate) due=new Date(new Date(po.deliveryDate).getTime()+Number(t.daysAfterTrigger)*86400000);
+      if(!due) return;
+      schedule.push({poId:po.id,poNumber:po.poNumber,vendorId:po.vendorId,tranche:Number(t.tranche),percentage:Number(t.percentage),amount:Number(po.totalAmount)*Number(t.percentage)/100,dueDate:due,trigger:t.trigger,days:t.daysAfterTrigger});
+    });
+  });
+  const monthSch=schedule.filter(s=>s.dueDate.getFullYear()===view.getFullYear()&&s.dueDate.getMonth()===view.getMonth());
+  const totalDue=monthSch.reduce((s,x)=>s+x.amount,0);
+  const totalPaidMonth=payments.filter(p=>{const d=new Date(p.paymentDate);return d.getFullYear()===view.getFullYear()&&d.getMonth()===view.getMonth();}).reduce((s,p)=>s+Number(p.amount||0),0);
+  const overdue=schedule.filter(s=>s.dueDate<new Date(now.getFullYear(),now.getMonth(),1));
+
+  return (
+    <div>
+      <div style={{display:'flex',justifyContent:'space-between',alignItems:'center',marginBottom:16,flexWrap:'wrap',gap:10}}>
+        <h2 style={{fontSize:18}}>Payables</h2>
+        <div style={{display:'flex',gap:8,alignItems:'center'}}>
+          <button onClick={()=>setOffset(o=>o-1)} style={btn('#888',true)}>‹</button>
+          <span style={{fontWeight:600,fontSize:13,minWidth:120,textAlign:'center'}}>{label}</span>
+          <button onClick={()=>setOffset(o=>o+1)} style={btn('#888',true)}>›</button>
+        </div>
+      </div>
+      <div className="grid-2" style={{display:'grid',gridTemplateColumns:'1fr 1fr',gap:12,marginBottom:16}}>
+        <div className="card" style={{borderLeft:'4px solid #c0392b'}}><div style={{fontSize:11,color:'#888'}}>Due This Month</div><div style={{fontSize:20,fontWeight:700,color:'#c0392b'}}>{fmt(totalDue)}</div></div>
+        <div className="card" style={{borderLeft:'4px solid #27ae60'}}><div style={{fontSize:11,color:'#888'}}>Paid This Month</div><div style={{fontSize:20,fontWeight:700,color:'#27ae60'}}>{fmt(totalPaidMonth)}</div></div>
+      </div>
+      {overdue.length>0&&offset===0&&(
+        <div style={{background:'#fff5f5',border:'1px solid #ffcccc',borderRadius:10,padding:14,marginBottom:14}}>
+          <div style={{fontWeight:600,color:'#c0392b',marginBottom:8,fontSize:13}}>⚠ Overdue ({overdue.length})</div>
+          {overdue.map((s,i)=>(
+            <div key={i} style={{fontSize:12,display:'flex',justifyContent:'space-between',flexWrap:'wrap',gap:4,marginBottom:4}}>
+              <span>{s.poNumber} · {vendorMap[s.vendorId]?.name} · T{s.tranche}</span>
+              <span style={{fontWeight:600,color:'#c0392b'}}>{fmt(s.amount)} · {fmtDate(s.dueDate)}</span>
+            </div>
+          ))}
+        </div>
+      )}
+      <div className="card" style={{overflowX:'auto'}}>
+        <div style={{fontWeight:600,fontSize:13,marginBottom:10}}>{label}</div>
+        {monthSch.length===0?<p style={{color:'#999',fontSize:13}}>No payments due this month.</p>:(
+          <table style={{minWidth:420}}>
+            <thead><tr>{['Due','PO #','Vendor','T','Amount'].map(h=><th key={h}>{h}</th>)}</tr></thead>
+            <tbody>{monthSch.sort((a,b)=>a.dueDate-b.dueDate).map((s,i)=>(
+              <tr key={i}>
+                <td style={{whiteSpace:'nowrap'}}>{fmtDate(s.dueDate)}</td>
+                <td>{s.poNumber}</td>
+                <td>{vendorMap[s.vendorId]?.name}</td>
+                <td>T{s.tranche} ({s.percentage}%)</td>
+                <td style={{fontWeight:700,color:'#c0392b'}}>{fmt(s.amount)}</td>
+              </tr>
+            ))}</tbody>
+          </table>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function App(){
+  const [tab,setTab]=useState('Dashboard');
+  const [data,setData]=useState({vendors:[],pos:[],poItems:[],paymentTerms:[],invoices:[],invoicePOMap:[],payments:[]});
+  const [loading,setLoading]=useState(true);
+  const [toast,setToast]=useState(null);
+  const showToast=(msg,type='success')=>{setToast({msg,type});setTimeout(()=>setToast(null),3500);};
+  const loadAll=useCallback(async()=>{
+    setLoading(true);
+    try{
+      const [vendors,pos,poItems,paymentTerms,invoices,invoicePOMap,payments]=await Promise.all([
+        api.get('vendors'),api.get('pos'),api.get('poItems'),api.get('paymentTerms'),
+        api.get('invoices'),api.get('invoicePOMap'),api.get('payments')
+      ]);
+      setData({vendors:vendors||[],pos:pos||[],poItems:poItems||[],paymentTerms:paymentTerms||[],invoices:invoices||[],invoicePOMap:invoicePOMap||[],payments:payments||[]});
+    } catch(e){showToast('Load error: '+e.message,'error');}
+    setLoading(false);
+  },[]);
+  useEffect(()=>{loadAll();},[loadAll]);
+  const vm=Object.fromEntries(data.vendors.map(v=>[v.id,v]));
+
+  return (
+    <div style={{minHeight:'100vh'}}>
+      <div style={{background:'#c0392b',padding:'12px 16px',display:'flex',alignItems:'center',justifyContent:'space-between',position:'sticky',top:0,zIndex:100,boxShadow:'0 2px 8px rgba(0,0,0,0.2)'}}>
+        <div>
+          <span style={{color:'#fff',fontWeight:700,fontSize:16}}>Desi Soota</span>
+          <span style={{color:'#ffcccc',fontSize:11,marginLeft:8}} className="hide-mobile">PO System</span>
+        </div>
+        <button onClick={loadAll} style={{background:'rgba(255,255,255,0.2)',border:'none',color:'#fff',padding:'6px 12px',borderRadius:6,fontSize:12}}>↻ Refresh</button>
+      </div>
+      <div style={{display:'flex',borderBottom:'2px solid #e8ddd5',background:'#fff',overflowX:'auto',position:'sticky',top:48,zIndex:99}}>
+        {TABS.map(t=>(
+          <button key={t} onClick={()=>setTab(t)} className="tab-label" style={{padding:'10px 12px',border:'none',background:'none',cursor:'pointer',fontWeight:tab===t?700:400,color:tab===t?'#c0392b':'#666',borderBottom:tab===t?'2px solid #c0392b':'2px solid transparent',fontSize:12,marginBottom:-2,whiteSpace:'nowrap',minWidth:60}}>
+            {t}
+          </button>
+        ))}
+      </div>
+      <Toast toast={toast}/>
+      <div className="page-pad" style={{padding:16,maxWidth:1000,margin:'0 auto'}}>
+        {loading?(
+          <div style={{textAlign:'center',padding:60,color:'#999'}}>
+            <div style={{fontSize:32,marginBottom:12}}>⏳</div>
+            <div>Loading from Google Sheets...</div>
+            <div style={{fontSize:12,marginTop:8,color:'#bbb'}}>First load may take 5–10 seconds</div>
+          </div>
+        ):(
+          <>
+            {tab==='Dashboard'&&<Dashboard {...data} vendorMap={vm}/>}
+            {tab==='Vendors'&&<Vendors vendors={data.vendors} paymentTerms={data.paymentTerms} reload={loadAll} showToast={showToast}/>}
+            {tab==='POs'&&<PurchaseOrders pos={data.pos} poItems={data.poItems} vendors={data.vendors} paymentTerms={data.paymentTerms} vendorMap={vm} reload={loadAll} showToast={showToast}/>}
+            {tab==='Invoices'&&<Invoices invoices={data.invoices} invoicePOMap={data.invoicePOMap} pos={data.pos} vendors={data.vendors} vendorMap={vm} reload={loadAll} showToast={showToast}/>}
+            {tab==='Payments'&&<Payments payments={data.payments} vendors={data.vendors} pos={data.pos} invoices={data.invoices} vendorMap={vm} reload={loadAll} showToast={showToast}/>}
+            {tab==='Payables'&&<Payables pos={data.pos} vendors={data.vendors} paymentTerms={data.paymentTerms} payments={data.payments} vendorMap={vm}/>}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+ReactDOM.createRoot(document.getElementById('root')).render(<App/>);
+</script>
+</body>
+</html>

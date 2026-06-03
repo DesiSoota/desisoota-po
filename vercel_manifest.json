@@ -1,0 +1,21 @@
+{
+  "name": "Desi Soota PO System",
+  "short_name": "DS PO",
+  "description": "Purchase Order Management for Desi Soota",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#fdf8f3",
+  "theme_color": "#c0392b",
+  "icons": [
+    {
+      "src": "https://via.placeholder.com/192x192/c0392b/ffffff?text=DS",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "https://via.placeholder.com/512x512/c0392b/ffffff?text=DS",
+      "sizes": "512x512",
+      "type": "image/png"
+    }
+  ]
+}
